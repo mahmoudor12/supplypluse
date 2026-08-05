@@ -1,0 +1,79 @@
+services:
+  # 1. PostgreSQL
+  postgres_db:
+    image: postgres:15-alpine
+    container_name: supply_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: neues_passwort # Bitte an Ihre .env anpassen!
+      POSTGRES_DB: supply_chain
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: always
+
+  # 2. Redis
+  redis_cache:
+    image: redis:7-alpine
+    container_name: supply_redis
+    ports:
+      - "6379:6379" # Sie sagten, der Port ist jetzt frei
+    restart: always
+
+  # 3. FastAPI-Backend
+  supply_backend:
+    build: .
+    container_name: supply_api
+    env_file:
+      - .env
+    environment:
+      - DB_HOST=postgres_db
+      - REDIS_URL=redis://redis_cache:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres_db
+      - redis_cache
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./app:/app
+    restart: always
+
+  # 4. Celery Worker (führt die Aufgaben aus)
+  celery_worker:
+    build: .
+    container_name: supply_worker
+    env_file:
+      - .env
+    environment:
+      - DB_HOST=postgres_db
+      - REDIS_URL=redis://redis_cache:6379/0
+    depends_on:
+      - postgres_db
+      - redis_cache
+    command: celery -A tasks.worker worker --loglevel=info # <-- tasks.worker, NICHT app.tasks.worker
+    volumes:
+      - ./app:/app
+    restart: always
+
+  # 5. Celery Beat (der Scheduler für periodische Tasks) – NEU!
+  celery_beat:
+    build: .
+    container_name: supply_beat
+    env_file:
+      - .env
+    environment:
+      - DB_HOST=postgres_db
+      - REDIS_URL=redis://redis_cache:6379/0
+    depends_on:
+      - postgres_db
+      - redis_cache
+      - celery_worker # Beat startet erst, wenn der Worker da ist
+    command: celery -A tasks.worker beat --loglevel=info # <-- WICHTIG: tasks.worker
+    volumes:
+      - ./app:/app
+    restart: always
+
+volumes:
+  postgres_data:

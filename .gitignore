@@ -1,0 +1,12 @@
+# Virtuelle Umgebung
+venv/
+.venv/
+
+# Python Cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Lokale Tools / IDEs
+.qodo/
+.env
